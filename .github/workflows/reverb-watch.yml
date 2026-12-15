@@ -20,6 +20,8 @@ jobs:
         env:
           REVERB_TOKEN: ${{ secrets.REVERB_TOKEN }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          EBAY_CLIENT_ID: ${{ secrets.EBAY_CLIENT_ID }}
+          EBAY_CLIENT_SECRET: ${{ secrets.EBAY_CLIENT_SECRET }}
         run: |
           git config user.name reverb-watch
           git config user.email actions@github.com

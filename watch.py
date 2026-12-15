@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
-"""Check your Reverb feed and push a phone alert (ntfy.sh) when a listing is at/below your max price.
+"""Check your Reverb feed + eBay and push a phone alert (ntfy.sh) when a listing is at/below your max price.
 
-Env:    REVERB_TOKEN, NTFY_TOPIC
+Env:    REVERB_TOKEN, NTFY_TOPIC, optional EBAY_CLIENT_ID + EBAY_CLIENT_SECRET
 Usage:  python3 watch.py            check feed, alert, update seen.json
         python3 watch.py --test     self-check
 """
-import json, os, sys, urllib.request
+import base64, json, os, sys, time, urllib.parse, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).parent
 SEEN = HERE / "seen.json"           # listing id -> last price alerted at
 PAGES = 3                           # 50 listings/page, newest first
+# eBay results that are probably accessories or broken, not the instrument itself
+EXCLUDE = ("for parts", "not working", "case", "cover", "decksaver", "power supply", "adapter",
+           "stand", "bag", "manual", "knob", "faceplate", "overlay", "skin", "cable")
 
 
 def load_thresholds(text):
@@ -43,14 +46,49 @@ def fetch_feed(token):
         out += batch
         if not batch:
             break
-    return out
+    return [{
+        "id": str(l["id"]), "title": l["title"], "price": float(l["price"]["amount"]),
+        "url": l["_links"]["web"]["href"],
+        "note": " · ".join(filter(None, ["Reverb", l["condition"]["display_name"],
+                                         (l.get("price_drop") or {}).get("display")])),
+    } for l in out]
+
+
+def ebay_token(client_id, secret):
+    req = urllib.request.Request(
+        "https://api.ebay.com/identity/v1/oauth2/token",
+        data=b"grant_type=client_credentials&scope=https%3A%2F%2Fapi.ebay.com%2Foauth%2Fapi_scope",
+        headers={"Authorization": "Basic " + base64.b64encode(f"{client_id}:{secret}".encode()).decode(),
+                 "Content-Type": "application/x-www-form-urlencoded"})
+    return json.load(urllib.request.urlopen(req, timeout=30))["access_token"]
+
+
+def fetch_ebay(token, thresholds):
+    """One search per keyword: US buy-it-now listings between 40% and 100% of your max."""
+    out = {}
+    for kw, limit in thresholds.items():
+        # ponytail: 40% price floor + EXCLUDE words to skip accessories; tune if junk or misses show up
+        q = urllib.parse.urlencode({
+            "q": kw, "category_ids": "619", "sort": "newlyListed", "limit": "50",
+            "filter": f"price:[{limit * 0.4:.0f}..{limit:.0f}],priceCurrency:USD,"
+                      "buyingOptions:{FIXED_PRICE|BEST_OFFER},deliveryCountry:US"})
+        req = urllib.request.Request(
+            "https://api.ebay.com/buy/browse/v1/item_summary/search?" + q,
+            headers={"Authorization": f"Bearer {token}", "X-EBAY-C-MARKETPLACE-ID": "EBAY_US"})
+        for i in json.load(urllib.request.urlopen(req, timeout=30)).get("itemSummaries", []):
+            if any(w in i["title"].lower() for w in EXCLUDE):
+                continue
+            out[i["itemId"]] = {
+                "id": "ebay:" + i["itemId"], "title": i["title"], "price": float(i["price"]["value"]),
+                "url": i["itemWebUrl"], "note": " · ".join(filter(None, ["eBay", i.get("condition")])),
+            }
+    return list(out.values())
 
 
 def deals(listings, thresholds, seen):
     for l in listings:
         limit = threshold_for(l["title"], thresholds)
-        price = float(l["price"]["amount"])
-        lid = str(l["id"])
+        price, lid = l["price"], l["id"]
         # alert once per listing, again only if it drops further
         if limit is not None and price <= limit and price < seen.get(lid, float("inf")):
             seen[lid] = price
@@ -58,13 +96,10 @@ def deals(listings, thresholds, seen):
 
 
 def notify(topic, l, price, limit):
-    drop = l.get("price_drop") or {}
-    body = f"{l['price']['display']} (your max ${limit:,.0f}) · {l['condition']['display_name']}"
-    if drop:
-        body += f" · {drop['display']}"
+    body = f"${price:,.2f} (your max ${limit:,.0f}) · {l['note']}"
     req = urllib.request.Request(f"https://ntfy.sh/{topic}", data=body.encode(), headers={
         "Title": l["title"][:100].encode("ascii", "ignore").decode(),
-        "Click": l["_links"]["web"]["href"],
+        "Click": l["url"],
         "Tags": "moneybag",
     })
     urllib.request.urlopen(req, timeout=30)
@@ -78,9 +113,21 @@ def main():
     thresholds = load_thresholds((HERE / "thresholds.txt").read_text())
     seen = json.loads(SEEN.read_text()) if SEEN.exists() else {}
     feed = fetch_feed(token)
-    print(f"{len(thresholds)} thresholds, {len(seen)} already alerted, {len(feed)} listings in feed")
+    print(f"{len(thresholds)} thresholds, {len(seen)} already alerted, {len(feed)} listings in Reverb feed")
 
-    rows = [(float(l["price"]["amount"]), threshold_for(l["title"], thresholds), l) for l in feed]
+    ebay_id, ebay_secret = os.environ.get("EBAY_CLIENT_ID"), os.environ.get("EBAY_CLIENT_SECRET")
+    # ponytail: eBay every other 15-min slot = ~3k calls/day, under eBay's 5k/day default limit
+    if ebay_id and ebay_secret and int(time.time() // 900) % 2 == 0:
+        try:
+            found = fetch_ebay(ebay_token(ebay_id, ebay_secret), thresholds)
+            print(f"{len(found)} eBay listings in your price ranges")
+            feed += found
+        except Exception as e:  # don't let an eBay outage block Reverb alerts
+            print(f"::warning::eBay check failed: {e}")
+    else:
+        print("eBay: skipped this round")
+
+    rows = [(l["price"], threshold_for(l["title"], thresholds), l) for l in feed]
     matched = sorted((r for r in rows if r[1] is not None), key=lambda r: r[0] / r[1])
     print(f"\n{len(matched)} matched a threshold, {len(rows) - len(matched)} didn't. Closest to your max:")
     for price, limit, l in matched[:15]:
@@ -102,7 +149,7 @@ def test():
     assert th == {"digitone": 400, "digitone ii": 800}
     assert threshold_for("Elektron Digitone II black", th) == 800
     assert threshold_for("Moog Grandmother", th) is None
-    mk = lambda i, t, p: {"id": i, "title": t, "price": {"amount": str(p)}}
+    mk = lambda i, t, p: {"id": i, "title": t, "price": p}
     seen = {}
     feed = [mk(1, "Digitone", 390), mk(2, "Digitone", 450), mk(3, "Digitone II", 700), mk(4, "Moog", 1)]
     assert [l["id"] for l, *_ in deals(feed, th, seen)] == [1, 3]
