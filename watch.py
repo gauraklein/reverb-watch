@@ -13,7 +13,9 @@ SEEN = HERE / "seen.json"           # listing id -> last price alerted at
 PAGES = 3                           # 50 listings/page, newest first
 # eBay results that are probably accessories or broken, not the instrument itself
 EXCLUDE = ("for parts", "not working", "case", "cover", "decksaver", "power supply", "adapter",
-           "stand", "bag", "manual", "knob", "faceplate", "overlay", "skin", "cable")
+           "stand", "bag", "manual", "knob", "faceplate", "overlay", "skin", "cable",
+           "backpack", "strap", "enclosure", "pcb", "lcd", "screen", "replacement", "chassis",
+           "keybed", "potentiometer", "simm", "drive reader", "gooseneck")
 
 
 def load_thresholds(text):
@@ -63,20 +65,26 @@ def ebay_token(client_id, secret):
     return json.load(urllib.request.urlopen(req, timeout=30))["access_token"]
 
 
+def is_accessory(title, kw):
+    """'Mic for MS1 microSAMPLER', 'pedal for the SP-404': 'for' before the keyword = accessory."""
+    t = " ".join(title.lower().split())
+    return any(w in t for w in EXCLUDE) or " for " in t[:max(t.find(kw), 0)]
+
+
 def fetch_ebay(token, thresholds):
-    """One search per keyword: US buy-it-now listings between 40% and 100% of your max."""
+    """One search per keyword: US buy-it-now listings between 60% and 100% of your max."""
     out = {}
     for kw, limit in thresholds.items():
-        # ponytail: 40% price floor + EXCLUDE words to skip accessories; tune if junk or misses show up
+        # ponytail: 60% price floor + EXCLUDE words to skip accessories; tune if junk or misses show up
         q = urllib.parse.urlencode({
             "q": kw, "category_ids": "619", "sort": "newlyListed", "limit": "50",
-            "filter": f"price:[{limit * 0.4:.0f}..{limit:.0f}],priceCurrency:USD,"
+            "filter": f"price:[{limit * 0.6:.0f}..{limit:.0f}],priceCurrency:USD,"
                       "buyingOptions:{FIXED_PRICE|BEST_OFFER},deliveryCountry:US"})
         req = urllib.request.Request(
             "https://api.ebay.com/buy/browse/v1/item_summary/search?" + q,
             headers={"Authorization": f"Bearer {token}", "X-EBAY-C-MARKETPLACE-ID": "EBAY_US"})
         for i in json.load(urllib.request.urlopen(req, timeout=30)).get("itemSummaries", []):
-            if any(w in i["title"].lower() for w in EXCLUDE):
+            if is_accessory(i["title"], kw) or "for parts" in i.get("condition", "").lower():
                 continue
             out[i["itemId"]] = {
                 "id": "ebay:" + i["itemId"], "title": i["title"], "price": float(i["price"]["value"]),
@@ -155,6 +163,12 @@ def test():
     assert [l["id"] for l, *_ in deals(feed, th, seen)] == [1, 3]
     assert list(deals(feed, th, seen)) == []                                  # no repeats
     assert [l["id"] for l, *_ in deals([mk(1, "Digitone", 380)], th, seen)] == [1]  # dropped further
+    assert is_accessory("Korg Vocoder Condenser Microphone for MS1 microSAMPLER, R3", "microsampler")
+    assert is_accessory("Romagnetics FS-404 - Midi pedal for the Roland SP-404 MK2", "sp-404")
+    assert is_accessory("Decksaver cover Moog Grandmother", "moog grandmother")
+    assert not is_accessory("Ableton Push 3 Controller", "push 3")
+    assert not is_accessory("dbx 286s Mic Preamp Processor", "dbx 286s")
+    assert not is_accessory("Roland SP-404 sampler, great for beats", "sp-404")  # 'for' after keyword is fine
     print("ok")
 
 
