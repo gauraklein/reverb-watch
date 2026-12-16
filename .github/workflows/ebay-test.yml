@@ -14,7 +14,15 @@ jobs:
           import os, watch
           from pathlib import Path
           th = watch.load_thresholds(Path("thresholds.txt").read_text())
-          tok = watch.ebay_token(os.environ["EBAY_CLIENT_ID"], os.environ["EBAY_CLIENT_SECRET"])
+          cid, sec = os.environ["EBAY_CLIENT_ID"], os.environ["EBAY_CLIENT_SECRET"]
+          # shape only, never the values
+          print("client id: len", len(cid), "| has whitespace:", cid != cid.strip(), "| SBX (sandbox) in id:", "SBX" in cid, "| PRD in id:", "PRD" in cid)
+          print("secret:    len", len(sec), "| has whitespace:", sec != sec.strip(), "| starts PRD-:", sec.startswith("PRD-"), "| starts SBX-:", sec.startswith("SBX-"))
+          import urllib.error
+          try:
+              tok = watch.ebay_token(cid, sec)
+          except urllib.error.HTTPError as e:
+              print("eBay said:", e.code, e.read().decode()[:300]); raise SystemExit(1)
           print("token ok")
           items = watch.fetch_ebay(tok, th)
           print(len(items), "eBay listings in price ranges")
