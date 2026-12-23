@@ -2,7 +2,7 @@
 # so "x-t1" matches X-T1 / XT1 but not X-T10. Include the brand (Fuji = Fujifilm). Put each line under the right section.
 
 [digital]
-fujifilm x-t1 = 300
+fujifilm x-t1 = 250
 
 [film]
 
