@@ -101,12 +101,12 @@ def fetch_ebay(token, thresholds):
 def words(text):
     """'X-T1' = 'XT1' = 'X T1'; '50mm f/1.4' = '50/1.4'."""
     w = [re.sub(r"^f(?=\d)|(?<=\d)mm$", "", x.strip(".")) for x in
-         re.findall(r"[a-z0-9.]+", text.lower().replace("-", ""))]
+         re.findall(r"[a-z0-9.]+", text.lower().replace("fujifilm", "fuji").replace("-", ""))]
     return set(w) | {a + b for a, b in zip(w, w[1:])}
 
 
 def camera_match(title, kw):
-    want = {x for part in kw.split() for x in [re.sub(r"^f/?(?=\d)|(?<=\d)mm$", "", part.replace("-", ""))]}
+    want = {x for part in kw.split() for x in [re.sub(r"^f/?(?=\d)|(?<=\d)mm$", "", part.replace("fujifilm", "fuji").replace("-", ""))]}
     t = title.lower()
     broken = re.search(r"\b(untested|for parts|not working|broken|faulty|as[- ]is|box only|empty box)\b", t)
     hazy = re.search(r"\b(fungus|haze)\b", t) and not re.search(r"\bno\b|\bfree\b", t)
@@ -218,6 +218,8 @@ def test():
         assert camera_match(t, "x-t1"), t
     for t in ("Fujifilm X-T10 Body", "Fujifilm X-T100", "Fujifilm X-T1 UNTESTED", "Fuji X-T1 for parts", "Fujifilm X-T1 BOX ONLY"):
         assert not camera_match(t, "x-t1"), t
+    assert camera_match("Fuji XT1 body", "fujifilm x-t1") and camera_match("Fujifilm X-T1", "fuji x-t1")
+    assert not camera_match("Canon EOS Rebel XT1", "fujifilm x-t1")  # sellers mistype XTi
     for t in ("Nikon Nikkor 50mm f/1.4 AI", "Nikkor 50/1.4", "Nikkor 1:1.4 50mm No Fungus/Haze", "Nikkor 50mm F1.4"):
         assert camera_match(t, "nikkor 50mm f/1.4"), t
     assert not camera_match("Nikkor 50mm f/1.8", "nikkor 50mm 1.4")
