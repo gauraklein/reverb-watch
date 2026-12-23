@@ -75,7 +75,7 @@ def is_accessory(title, kw):
 
 def ebay_search(token, kw, category, low, high):
     q = urllib.parse.urlencode({
-        "q": kw, "category_ids": category, "sort": "newlyListed", "limit": "50",
+        "q": kw, "category_ids": category, "sort": "newlyListed", "limit": "200",
         "filter": f"price:[{low:.0f}..{high:.0f}],priceCurrency:USD,"
                   "buyingOptions:{FIXED_PRICE|BEST_OFFER},deliveryCountry:US"})
     req = urllib.request.Request(
@@ -108,18 +108,18 @@ def words(text):
 def camera_match(title, kw):
     want = {x for part in kw.split() for x in [re.sub(r"^f/?(?=\d)|(?<=\d)mm$", "", part.replace("-", ""))]}
     t = title.lower()
-    broken = re.search(r"\b(untested|for parts|not working|broken|faulty|as[- ]is)\b", t)
+    broken = re.search(r"\b(untested|for parts|not working|broken|faulty|as[- ]is|box only|empty box)\b", t)
     hazy = re.search(r"\b(fungus|haze)\b", t) and not re.search(r"\bno\b|\bfree\b", t)
     return want <= words(title) and not broken and not hazy
 
 
 def fetch_cameras(token, text):
-    """eBay's own categories weed out accessories, so no price floor here. Each hit carries its limit."""
+    """eBay's own categories weed out most accessories, so the floor is only 20%. Each hit carries its limit."""
     out = {}
     for section in re.split(r"^\[", text, flags=re.M)[1:]:
         name, body = section.split("]", 1)
         for kw, limit in load_thresholds(body).items():
-            for l in ebay_search(token, kw, CAMERA_CATEGORIES[name], 0, limit):
+            for l in ebay_search(token, kw, CAMERA_CATEGORIES[name], limit * 0.2, limit):
                 if camera_match(l["title"], kw):
                     out[l["id"]] = {**l, "limit": limit}
     return list(out.values())
@@ -216,7 +216,7 @@ def test():
     assert not is_accessory("Roland SP-404 sampler, great for beats", "sp-404")  # 'for' after keyword is fine
     for t in ("Fujifilm X-T1 16MP Body", "Fuji XT1 Black", "FUJI X T1 body", "Nikon X-T1/Grip"):
         assert camera_match(t, "x-t1"), t
-    for t in ("Fujifilm X-T10 Body", "Fujifilm X-T100", "Fujifilm X-T1 UNTESTED", "Fuji X-T1 for parts"):
+    for t in ("Fujifilm X-T10 Body", "Fujifilm X-T100", "Fujifilm X-T1 UNTESTED", "Fuji X-T1 for parts", "Fujifilm X-T1 BOX ONLY"):
         assert not camera_match(t, "x-t1"), t
     for t in ("Nikon Nikkor 50mm f/1.4 AI", "Nikkor 50/1.4", "Nikkor 1:1.4 50mm No Fungus/Haze", "Nikkor 50mm F1.4"):
         assert camera_match(t, "nikkor 50mm f/1.4"), t
