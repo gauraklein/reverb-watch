@@ -14,4 +14,4 @@ jobs:
           REVERB_TOKEN: ${{ secrets.REVERB_TOKEN }}
           EBAY_CLIENT_ID: ${{ secrets.EBAY_CLIENT_ID }}
           EBAY_CLIENT_SECRET: ${{ secrets.EBAY_CLIENT_SECRET }}
-        run: python3 watch.py --test && python3 watch.py --dry-run
+        run: python3 watch.py --test && python3 watch.py --dry-run && python3 probe.py
