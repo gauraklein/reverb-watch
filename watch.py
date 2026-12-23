@@ -110,10 +110,14 @@ def words(text):
 def camera_match(title, kw):
     want = {x for part in kw.split() for x in [re.sub(r"^f/?(?=\d)|(?<=\d)mm$", "", part.replace("fujifilm", "fuji").replace("-", "").removesuffix(".0"))]}
     t = title.lower()
-    broken = re.search(r"\b(untested|for parts|not working|broken|faulty|as[- ]is|box only|empty box|teleconverter)\b", t)
+    broken = re.search(r"\b(untested|for parts|not working|broken|faulty|as[- ]is|box only|empty box|teleconverter|housing)\b", t)
     hazy = re.search(r"\b(fungus|haze)\b", t) and not re.search(r"\bno\b|\bfree\b", t)
     # 'Hand Grip for Fujifilm X-M5': 'for' before the brand = accessory
-    accessory = " for " in t[:max(t.find(kw.split()[0].replace("fujifilm", "fuji")), 0)]
+    accessory = bool(re.search(r" (for|fr) ", t[:max(t.find(kw.split()[0].replace("fujifilm", "fuji")), 0)]))
+    model = kw.split()[-1]
+    if not model.startswith("fuji"):  # 'Case for X100F'; but 'Sigma 16mm for Fujifilm' is a lens
+        accessory |= bool(re.search(r"\bfor (the )?(fuji(film)? )?" + re.escape(model).replace(r"\-", "[- ]?") + r"\b", t))
+    accessory |= "grip" in t and not re.search(r"\b(body|camera)\b|\dmp\b", t)  # a body sold with a grip is fine
     return want <= words(title) and not broken and not hazy and not accessory
 
 
@@ -218,12 +222,17 @@ def test():
     assert not is_accessory("Ableton Push 3 Controller", "push 3")
     assert not is_accessory("dbx 286s Mic Preamp Processor", "dbx 286s")
     assert not is_accessory("Roland SP-404 sampler, great for beats", "sp-404")  # 'for' after keyword is fine
-    for t in ("Fujifilm X-T1 16MP Body", "Fuji XT1 Black", "FUJI X T1 body", "Nikon X-T1/Grip"):
+    for t in ("Fujifilm X-T1 16MP Body", "Fuji XT1 Black", "FUJI X T1 body", "Fuji Body X-T1/Grip"):
         assert camera_match(t, "x-t1"), t
     for t in ("Fujifilm X-T10 Body", "Fujifilm X-T100", "Fujifilm X-T1 UNTESTED", "Fuji X-T1 for parts", "Fujifilm X-T1 BOX ONLY"):
         assert not camera_match(t, "x-t1"), t
     assert camera_match("Fuji XT1 body", "fujifilm x-t1") and camera_match("Fujifilm X-T1", "fuji x-t1")
     assert not camera_match("JJC Metal L-Bracket Hand Grip for Fujifilm X-M5 XM5 Camera", "fujifilm x-m5")
+    assert not camera_match("Fully Functional FUJIFILM VPB XH1 Vertical Power Booster Grip for X H1 Tested", "fujifilm x-h1")
+    assert not camera_match("Fujifilm X-T4 VG-XT4 Vertical Battery Grip", "fujifilm x-t4")
+    assert camera_match("Fujifilm X-T4 26.1 MP Mirrorless Camera - Black Body w/VG-XT4 Battery Grip", "fujifilm x-t4")
+    assert camera_match("Sigma 16mm f/1.4 DC DN Lens for Fujifilm X Mount", "sigma 16mm f/1.4 fujifilm")
+    assert not camera_match("TTArtisan 27mm F2.8 AF APS-C Lens Fr Fujifilm XF Mount XA7 XT30 XE4", "fujifilm x-e4")
     assert not camera_match("Canon EOS Rebel XT1", "fujifilm x-t1")  # sellers mistype XTi
     for t in ("Nikon Nikkor 50mm f/1.4 AI", "Nikkor 50/1.4", "Nikkor 1:1.4 50mm No Fungus/Haze", "Nikkor 50mm F1.4"):
         assert camera_match(t, "nikkor 50mm f/1.4"), t
