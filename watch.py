@@ -100,6 +100,7 @@ def fetch_ebay(token, thresholds):
 
 def words(text):
     """'X-T1' = 'XT1' = 'X T1'; '50mm f/1.4' = '50/1.4'."""
+    text = re.sub(r"(?<=mm)(?=f)|(?<=\bx[fc])(?=\d)", " ", text.lower())  # 'XF35mmF1.4' -> 'xf 35mm f1.4'
     w = [re.sub(r"^f(?=\d)|(?<=\d)mm$", "", x.strip(".")) for x in
          re.findall(r"[a-z0-9.]+", text.lower().replace("fujifilm", "fuji").replace("-", ""))]
     return set(w) | {a + b for a, b in zip(w, w[1:])}
@@ -225,6 +226,10 @@ def test():
     assert not camera_match("Canon EOS Rebel XT1", "fujifilm x-t1")  # sellers mistype XTi
     for t in ("Nikon Nikkor 50mm f/1.4 AI", "Nikkor 50/1.4", "Nikkor 1:1.4 50mm No Fungus/Haze", "Nikkor 50mm F1.4"):
         assert camera_match(t, "nikkor 50mm f/1.4"), t
+    for t in ("FUJINON XF35mmF1.4 R", "Fujifilm XF 35mm f/1.4 R Lens", "Fuji XF 35mm F1.4"):
+        assert camera_match(t, "xf 35mm f/1.4"), t
+    assert not camera_match("Fujifilm XF35mmF2 R WR", "xf 35mm f/1.4")
+    assert camera_match("Fujifilm XF18-55mmF2.8-4 R LM OIS", "xf 18-55mm")
     assert not camera_match("Nikkor 50mm f/1.8", "nikkor 50mm 1.4")
     assert not camera_match("Nikkor 50mm f/1.4 with haze", "nikkor 50mm 1.4")
     print("ok")
