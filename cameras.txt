@@ -10,3 +10,21 @@ fujifilm x-t5 = 1050
 [film]
 
 [lens]
+# max = 40% off the typical used asking price on 2026-12-23
+# wide and bright
+sigma 16mm f/1.4 fujifilm = 185
+fujifilm xf 16mm f/1.4 = 305
+fujifilm xf 18mm f/1.4 = 505
+fujifilm xf 14mm f/2.8 = 175
+viltrox 13mm f/1.4 fujifilm = 150
+sigma 12mm f/1.4 fujifilm = 440
+# zooms
+sigma 18-50mm f/2.8 fujifilm = 310
+tamron 17-70mm f/2.8 fujifilm = 340
+fujifilm xf 16-55mm f/2.8 = 505
+sigma 17-40mm f/1.8 fujifilm = 615
+sigma 10-18mm f/2.8 fujifilm = 430
+tamron 11-20mm f/2.8 fujifilm = 270
+fujifilm xf 8-16mm f/2.8 = 680
+sigma 50-120mm f/2.8 fujifilm = 475   # typical = new price, none used yet
+fujifilm xf 50-140mm f/2.8 = 625
