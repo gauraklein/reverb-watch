@@ -6,6 +6,23 @@ fujifilm x-t1 = 250
 fujifilm x-m5 = 650
 fujifilm x-e5 = 1000
 fujifilm x-t5 = 1050
+# older bodies: max = 40% off the typical used body price on 2026-12-23
+fujifilm x-e1 = 185
+fujifilm x-m1 = 195
+fujifilm x-e2 = 220
+fujifilm x-t10 = 215
+fujifilm x-e2s = 255
+fujifilm x-pro2 = 625
+fujifilm x-t2 = 345
+fujifilm x-t20 = 305
+fujifilm x-e3 = 360
+fujifilm x-h1 = 500
+fujifilm x-t3 = 460
+fujifilm x-t30 = 490
+fujifilm x-pro3 = 955
+fujifilm x-t4 = 640
+fujifilm x-s10 = 660
+fujifilm x-e4 = 545
 
 [film]
 
