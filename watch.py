@@ -3,9 +3,10 @@
 
 Env:    REVERB_TOKEN, NTFY_TOPIC, optional EBAY_CLIENT_ID + EBAY_CLIENT_SECRET
 Usage:  python3 watch.py            check feed, alert, update seen.json
+        python3 watch.py --dry-run  check everything now, print alerts instead of sending, save nothing
         python3 watch.py --test     self-check
 """
-import base64, json, os, sys, time, urllib.parse, urllib.request
+import base64, json, os, re, sys, time, urllib.parse, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -16,6 +17,7 @@ EXCLUDE = ("for parts", "not working", "case", "cover", "decksaver", "power supp
            "stand", "bag", "manual", "knob", "faceplate", "overlay", "skin", "cable",
            "backpack", "strap", "enclosure", "pcb", "lcd", "screen", "replacement", "chassis",
            "keybed", "potentiometer", "simm", "drive reader", "gooseneck")
+CAMERA_CATEGORIES = {"digital": "31388", "film": "15230", "lens": "3323"}  # cameras.txt sections -> eBay
 
 
 def load_thresholds(text):
@@ -71,31 +73,67 @@ def is_accessory(title, kw):
     return any(w in t for w in EXCLUDE) or " for " in t[:max(t.find(kw), 0)]
 
 
+def ebay_search(token, kw, category, low, high):
+    q = urllib.parse.urlencode({
+        "q": kw, "category_ids": category, "sort": "newlyListed", "limit": "200",
+        "filter": f"price:[{low:.0f}..{high:.0f}],priceCurrency:USD,"
+                  "buyingOptions:{FIXED_PRICE|BEST_OFFER},deliveryCountry:US"})
+    req = urllib.request.Request(
+        "https://api.ebay.com/buy/browse/v1/item_summary/search?" + q,
+        headers={"Authorization": f"Bearer {token}", "X-EBAY-C-MARKETPLACE-ID": "EBAY_US"})
+    return [{
+        "id": "ebay:" + i["itemId"], "title": i["title"], "price": float(i["price"]["value"]),
+        "url": i["itemWebUrl"], "note": " · ".join(filter(None, ["eBay", i.get("condition")])),
+    } for i in json.load(urllib.request.urlopen(req, timeout=30)).get("itemSummaries", [])
+        if "price" in i and "for parts" not in i.get("condition", "").lower()]  # some come back priceless
+
+
 def fetch_ebay(token, thresholds):
     """One search per keyword: US buy-it-now listings between 60% and 100% of your max."""
     out = {}
     for kw, limit in thresholds.items():
         # ponytail: 60% price floor + EXCLUDE words to skip accessories; tune if junk or misses show up
-        q = urllib.parse.urlencode({
-            "q": kw, "category_ids": "619", "sort": "newlyListed", "limit": "50",
-            "filter": f"price:[{limit * 0.6:.0f}..{limit:.0f}],priceCurrency:USD,"
-                      "buyingOptions:{FIXED_PRICE|BEST_OFFER},deliveryCountry:US"})
-        req = urllib.request.Request(
-            "https://api.ebay.com/buy/browse/v1/item_summary/search?" + q,
-            headers={"Authorization": f"Bearer {token}", "X-EBAY-C-MARKETPLACE-ID": "EBAY_US"})
-        for i in json.load(urllib.request.urlopen(req, timeout=30)).get("itemSummaries", []):
-            if is_accessory(i["title"], kw) or "for parts" in i.get("condition", "").lower():
-                continue
-            out[i["itemId"]] = {
-                "id": "ebay:" + i["itemId"], "title": i["title"], "price": float(i["price"]["value"]),
-                "url": i["itemWebUrl"], "note": " · ".join(filter(None, ["eBay", i.get("condition")])),
-            }
+        out.update((l["id"], l) for l in ebay_search(token, kw, "619", limit * 0.6, limit)
+                   if not is_accessory(l["title"], kw))
     return list(out.values())
+
+
+def words(text):
+    """'X-T1' = 'XT1' = 'X T1'; '50mm f/1.4' = '50/1.4'."""
+    w = [re.sub(r"^f(?=\d)|(?<=\d)mm$", "", x.strip(".")) for x in
+         re.findall(r"[a-z0-9.]+", text.lower().replace("fujifilm", "fuji").replace("-", ""))]
+    return set(w) | {a + b for a, b in zip(w, w[1:])}
+
+
+def camera_match(title, kw):
+    want = {x for part in kw.split() for x in [re.sub(r"^f/?(?=\d)|(?<=\d)mm$", "", part.replace("fujifilm", "fuji").replace("-", ""))]}
+    t = title.lower()
+    broken = re.search(r"\b(untested|for parts|not working|broken|faulty|as[- ]is|box only|empty box)\b", t)
+    hazy = re.search(r"\b(fungus|haze)\b", t) and not re.search(r"\bno\b|\bfree\b", t)
+    # 'Hand Grip for Fujifilm X-M5': 'for' before the brand = accessory
+    accessory = " for " in t[:max(t.find(kw.split()[0].replace("fujifilm", "fuji")), 0)]
+    return want <= words(title) and not broken and not hazy and not accessory
+
+
+def fetch_cameras(token, text):
+    """eBay's own categories weed out most accessories, so the floor is only 20%. Each hit carries its limit."""
+    out = {}
+    for section in re.split(r"^\[", text, flags=re.M)[1:]:
+        name, body = section.split("]", 1)
+        for kw, limit in load_thresholds(body).items():
+            for l in ebay_search(token, kw, CAMERA_CATEGORIES[name], limit * 0.2, limit):
+                if camera_match(l["title"], kw):
+                    out[l["id"]] = {**l, "limit": limit}
+    return list(out.values())
+
+
+def limit_of(l, thresholds):
+    return l["limit"] if "limit" in l else threshold_for(l["title"], thresholds)
 
 
 def deals(listings, thresholds, seen):
     for l in listings:
-        limit = threshold_for(l["title"], thresholds)
+        limit = limit_of(l, thresholds)
         price, lid = l["price"], l["id"]
         # alert once per listing, again only if it drops further
         if limit is not None and price <= limit and price < seen.get(lid, float("inf")):
@@ -114,9 +152,9 @@ def notify(topic, l, price, limit):
     print("ALERT", l["title"], body)
 
 
-def main():
+def main(dry=False):
     token, topic = os.environ.get("REVERB_TOKEN"), os.environ.get("NTFY_TOPIC")
-    if not (token and topic):
+    if not (token and (topic or dry)):
         sys.exit("set REVERB_TOKEN and NTFY_TOPIC")
     thresholds = load_thresholds((HERE / "thresholds.txt").read_text())
     seen = json.loads(SEEN.read_text()) if SEEN.exists() else {}
@@ -124,18 +162,22 @@ def main():
     print(f"{len(thresholds)} thresholds, {len(seen)} already alerted, {len(feed)} listings in Reverb feed")
 
     ebay_id, ebay_secret = os.environ.get("EBAY_CLIENT_ID"), os.environ.get("EBAY_CLIENT_SECRET")
-    # ponytail: eBay every other 15-min slot = ~3k calls/day, under eBay's 5k/day default limit
-    if ebay_id and ebay_secret and int(time.time() // 900) % 2 == 0:
-        try:
-            found = fetch_ebay(ebay_token(ebay_id, ebay_secret), thresholds)
+    # ponytail: eBay once an hour = 24 calls/day per keyword; ~200 keywords fit eBay's 5k/day default limit
+    if ebay_id and ebay_secret and (dry or int(time.time() // 900) % 4 == 0):
+        try:  # don't let an eBay outage block Reverb alerts
+            etoken = ebay_token(ebay_id, ebay_secret)
+            found = fetch_ebay(etoken, thresholds)
             print(f"{len(found)} eBay listings in your price ranges")
             feed += found
-        except Exception as e:  # don't let an eBay outage block Reverb alerts
-            print(f"::warning::eBay check failed: {e}")
+            cams = fetch_cameras(etoken, (HERE / "cameras.txt").read_text())
+            print(f"{len(cams)} eBay cameras/lenses at or under your max")
+            feed += cams
+        except Exception as e:
+            print(f"::warning::eBay check failed: {e!r}")
     else:
-        print("eBay: skipped this round")
+        print("eBay: skipped this round (runs hourly)")
 
-    rows = [(l["price"], threshold_for(l["title"], thresholds), l) for l in feed]
+    rows = [(l["price"], limit_of(l, thresholds), l) for l in feed]
     matched = sorted((r for r in rows if r[1] is not None), key=lambda r: r[0] / r[1])
     print(f"\n{len(matched)} matched a threshold, {len(rows) - len(matched)} didn't. Closest to your max:")
     for price, limit, l in matched[:15]:
@@ -146,9 +188,14 @@ def main():
 
     alerts = 0
     for l, price, limit in deals(feed, thresholds, seen):
-        notify(topic, l, price, limit)
+        if dry:
+            print(f"WOULD ALERT ${price:,.2f} (max ${limit:,.0f}) · {l['note']} · {l['title']} {l['url'].split('?')[0]}")
+        else:
+            notify(topic, l, price, limit)
         alerts += 1
-    print(f"\n{alerts} alert(s) sent")
+    print(f"\n{alerts} alert(s) {'found, none sent (dry run)' if dry else 'sent'}")
+    if dry:
+        return
     SEEN.write_text(json.dumps(seen, indent=0, sort_keys=True))
 
 
@@ -169,8 +216,19 @@ def test():
     assert not is_accessory("Ableton Push 3 Controller", "push 3")
     assert not is_accessory("dbx 286s Mic Preamp Processor", "dbx 286s")
     assert not is_accessory("Roland SP-404 sampler, great for beats", "sp-404")  # 'for' after keyword is fine
+    for t in ("Fujifilm X-T1 16MP Body", "Fuji XT1 Black", "FUJI X T1 body", "Nikon X-T1/Grip"):
+        assert camera_match(t, "x-t1"), t
+    for t in ("Fujifilm X-T10 Body", "Fujifilm X-T100", "Fujifilm X-T1 UNTESTED", "Fuji X-T1 for parts", "Fujifilm X-T1 BOX ONLY"):
+        assert not camera_match(t, "x-t1"), t
+    assert camera_match("Fuji XT1 body", "fujifilm x-t1") and camera_match("Fujifilm X-T1", "fuji x-t1")
+    assert not camera_match("JJC Metal L-Bracket Hand Grip for Fujifilm X-M5 XM5 Camera", "fujifilm x-m5")
+    assert not camera_match("Canon EOS Rebel XT1", "fujifilm x-t1")  # sellers mistype XTi
+    for t in ("Nikon Nikkor 50mm f/1.4 AI", "Nikkor 50/1.4", "Nikkor 1:1.4 50mm No Fungus/Haze", "Nikkor 50mm F1.4"):
+        assert camera_match(t, "nikkor 50mm f/1.4"), t
+    assert not camera_match("Nikkor 50mm f/1.8", "nikkor 50mm 1.4")
+    assert not camera_match("Nikkor 50mm f/1.4 with haze", "nikkor 50mm 1.4")
     print("ok")
 
 
 if __name__ == "__main__":
-    test() if "--test" in sys.argv else main()
+    test() if "--test" in sys.argv else main(dry="--dry-run" in sys.argv)
