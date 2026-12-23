@@ -110,7 +110,9 @@ def camera_match(title, kw):
     t = title.lower()
     broken = re.search(r"\b(untested|for parts|not working|broken|faulty|as[- ]is|box only|empty box)\b", t)
     hazy = re.search(r"\b(fungus|haze)\b", t) and not re.search(r"\bno\b|\bfree\b", t)
-    return want <= words(title) and not broken and not hazy
+    # 'Hand Grip for Fujifilm X-M5': 'for' before the brand = accessory
+    accessory = " for " in t[:max(t.find(kw.split()[0].replace("fujifilm", "fuji")), 0)]
+    return want <= words(title) and not broken and not hazy and not accessory
 
 
 def fetch_cameras(token, text):
@@ -219,6 +221,7 @@ def test():
     for t in ("Fujifilm X-T10 Body", "Fujifilm X-T100", "Fujifilm X-T1 UNTESTED", "Fuji X-T1 for parts", "Fujifilm X-T1 BOX ONLY"):
         assert not camera_match(t, "x-t1"), t
     assert camera_match("Fuji XT1 body", "fujifilm x-t1") and camera_match("Fujifilm X-T1", "fuji x-t1")
+    assert not camera_match("JJC Metal L-Bracket Hand Grip for Fujifilm X-M5 XM5 Camera", "fujifilm x-m5")
     assert not camera_match("Canon EOS Rebel XT1", "fujifilm x-t1")  # sellers mistype XTi
     for t in ("Nikon Nikkor 50mm f/1.4 AI", "Nikkor 50/1.4", "Nikkor 1:1.4 50mm No Fungus/Haze", "Nikkor 50mm F1.4"):
         assert camera_match(t, "nikkor 50mm f/1.4"), t
