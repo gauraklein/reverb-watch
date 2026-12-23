@@ -3,6 +3,9 @@
 
 [digital]
 fujifilm x-t1 = 250
+fujifilm x-m5 = 650
+fujifilm x-e5 = 1000
+fujifilm x-t5 = 1050
 
 [film]
 
