@@ -1,0 +1,16 @@
+name: dry-run
+# Branch only: prints eBay camera results, sends no alerts. Remove before merging.
+on:
+  push:
+    branches: [cameras]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          EBAY_CLIENT_ID: ${{ secrets.EBAY_CLIENT_ID }}
+          EBAY_CLIENT_SECRET: ${{ secrets.EBAY_CLIENT_SECRET }}
+        run: python3 dry_run.py
