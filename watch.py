@@ -103,13 +103,14 @@ def words(text):
     text = re.sub(r"(?<=mm)(?=f)|(?<=\bx[fc])(?=\d)", " ", text.lower())  # 'XF35mmF1.4' -> 'xf 35mm f1.4'
     w = [re.sub(r"^f(?=\d)|(?<=\d)mm$", "", x.strip(".")) for x in
          re.findall(r"[a-z0-9.]+", text.lower().replace("fujifilm", "fuji").replace("-", ""))]
+    w = [re.sub(r"^(\d+)\.0$", r"\1", x) for x in w]  # f/2.0 = f/2
     return set(w) | {a + b for a, b in zip(w, w[1:])}
 
 
 def camera_match(title, kw):
-    want = {x for part in kw.split() for x in [re.sub(r"^f/?(?=\d)|(?<=\d)mm$", "", part.replace("fujifilm", "fuji").replace("-", ""))]}
+    want = {x for part in kw.split() for x in [re.sub(r"^f/?(?=\d)|(?<=\d)mm$", "", part.replace("fujifilm", "fuji").replace("-", "").removesuffix(".0"))]}
     t = title.lower()
-    broken = re.search(r"\b(untested|for parts|not working|broken|faulty|as[- ]is|box only|empty box)\b", t)
+    broken = re.search(r"\b(untested|for parts|not working|broken|faulty|as[- ]is|box only|empty box|teleconverter)\b", t)
     hazy = re.search(r"\b(fungus|haze)\b", t) and not re.search(r"\bno\b|\bfree\b", t)
     # 'Hand Grip for Fujifilm X-M5': 'for' before the brand = accessory
     accessory = " for " in t[:max(t.find(kw.split()[0].replace("fujifilm", "fuji")), 0)]
@@ -229,6 +230,10 @@ def test():
     for t in ("FUJINON XF35mmF1.4 R", "Fujifilm XF 35mm f/1.4 R Lens", "Fuji XF 35mm F1.4"):
         assert camera_match(t, "xf 35mm f/1.4"), t
     assert not camera_match("Fujifilm XF35mmF2 R WR", "xf 35mm f/1.4")
+    for t in ("Rokinon 12mm f/2 NCS Fujifilm X", "Rokinon 12mm F2.0 Fuji X"):
+        assert camera_match(t, "rokinon 12mm f/2.0 fujifilm") and camera_match(t, "rokinon 12mm f/2 fujifilm"), t
+    assert not camera_match("Rokinon 12mm f/7.4 Fisheye Fujifilm X", "rokinon 12mm f/2 fujifilm")
+    assert not camera_match("Fujifilm XF1.4X TC WR Teleconverter for Fujinon XF50-140mm F2.8", "fujifilm xf 50-140mm f/2.8")
     assert camera_match("Fujifilm XF18-55mmF2.8-4 R LM OIS", "xf 18-55mm")
     assert not camera_match("Nikkor 50mm f/1.8", "nikkor 50mm 1.4")
     assert not camera_match("Nikkor 50mm f/1.4 with haze", "nikkor 50mm 1.4")
