@@ -198,6 +198,7 @@ def main(dry=False):
             print(f"WOULD ALERT ${price:,.2f} (max ${limit:,.0f}) · {l['note']} · {l['title']} {l['url'].split('?')[0]}")
         else:
             notify(topic, l, price, limit)
+            time.sleep(5)  # sent in the same second, phones may show only one
         alerts += 1
     print(f"\n{alerts} alert(s) {'found, none sent (dry run)' if dry else 'sent'}")
     if dry:
